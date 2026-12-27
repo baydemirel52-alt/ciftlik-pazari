@@ -118,4 +118,16 @@ class GameSimulationTest {
         val reward = sim.estimateOfflineEarnings(3600L) // 1 hour
         assertTrue("Offline reward should be positive after 1 hour with worker", reward > 0L)
     }
+
+    @Test
+    fun milestoneQuestAwardsBonusMoneyOnce() {
+        val sim = GameSimulation()
+        val startMoney = sim.money
+        sim.totalSales = 5
+        sim.update(0.05f)
+        assertTrue("First 5 sales quest should be completed", "q_sales_5" in sim.completedQuests)
+        assertEquals(startMoney + 40L, sim.money)
+        sim.update(0.05f)
+        assertEquals("Quest reward should only be granted once", startMoney + 40L, sim.money)
+    }
 }

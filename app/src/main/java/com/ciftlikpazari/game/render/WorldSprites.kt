@@ -13,25 +13,50 @@ import com.ciftlikpazari.game.model.FarmWorld
 import com.ciftlikpazari.game.model.ProductType
 import com.ciftlikpazari.game.model.StationState
 import kotlin.math.PI
+import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.sin
 
-class WorldSprites {
+class WorldSprites(val atlas: SpriteAtlas) {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeJoin = Paint.Join.ROUND
         strokeCap = Paint.Cap.ROUND
     }
+    private val roadBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = 0xFFD49246.toInt()
+    }
+    private val roadFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = 0xFFECA95A.toInt()
+    }
+    private val roadHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = 0xFFF4BC72.toInt()
+    }
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(62, 24, 38, 18)
+        color = Color.argb(66, 22, 42, 16)
     }
     private val path = Path()
+    private val roadPath = Path()
     private val rect = RectF()
     private val p0 = PointF()
     private val p1 = PointF()
     private val p2 = PointF()
     private val p3 = PointF()
+
+    fun drawSoftShadow(canvas: Canvas, sx: Float, sy: Float, rx: Float, ry: Float) {
+        canvas.drawOval(sx - rx, sy - ry, sx + rx, sy + ry, shadowPaint)
+    }
 
     fun drawIsoDiamond(
         canvas: Canvas,
@@ -75,7 +100,7 @@ class WorldSprites {
         topColor: Int,
         leftColor: Int,
         rightColor: Int,
-        outlineColor: Int = 0xFF3E2723.toInt(),
+        outlineColor: Int = 0xFF4E2A14.toInt(),
         baseZ: Float = 0f
     ) {
         val t0 = camera.worldToScreen(cx - halfW, cy - halfD, baseZ + height, PointF())
@@ -87,473 +112,392 @@ class WorldSprites {
         val b2 = camera.worldToScreen(cx + halfW, cy + halfD, baseZ, PointF())
         val b3 = camera.worldToScreen(cx - halfW, cy + halfD, baseZ, PointF())
 
-        // Left-front face (t3 -> t2 -> b2 -> b3)
         path.reset()
-        path.moveTo(t3.x, t3.y)
-        path.lineTo(t2.x, t2.y)
-        path.lineTo(b2.x, b2.y)
-        path.lineTo(b3.x, b3.y)
-        path.close()
+        path.moveTo(t3.x, t3.y); path.lineTo(t2.x, t2.y); path.lineTo(b2.x, b2.y); path.lineTo(b3.x, b3.y); path.close()
         fillPaint.color = leftColor
         canvas.drawPath(path, fillPaint)
-        strokePaint.color = outlineColor
-        strokePaint.strokeWidth = 2.4f
+        strokePaint.color = outlineColor; strokePaint.strokeWidth = 2.6f
         canvas.drawPath(path, strokePaint)
 
-        // Right-front face (t2 -> t1 -> b1 -> b2)
         path.reset()
-        path.moveTo(t2.x, t2.y)
-        path.lineTo(t1.x, t1.y)
-        path.lineTo(b1.x, b1.y)
-        path.lineTo(b2.x, b2.y)
-        path.close()
+        path.moveTo(t2.x, t2.y); path.lineTo(t1.x, t1.y); path.lineTo(b1.x, b1.y); path.lineTo(b2.x, b2.y); path.close()
         fillPaint.color = rightColor
         canvas.drawPath(path, fillPaint)
         canvas.drawPath(path, strokePaint)
 
-        // Top face (t0 -> t1 -> t2 -> t3)
         path.reset()
-        path.moveTo(t0.x, t0.y)
-        path.lineTo(t1.x, t1.y)
-        path.lineTo(t2.x, t2.y)
-        path.lineTo(t3.x, t3.y)
-        path.close()
+        path.moveTo(t0.x, t0.y); path.lineTo(t1.x, t1.y); path.lineTo(t2.x, t2.y); path.lineTo(t3.x, t3.y); path.close()
         fillPaint.color = topColor
         canvas.drawPath(path, fillPaint)
         canvas.drawPath(path, strokePaint)
     }
 
+    /**
+     * Renders seamless edge-to-edge lush grass meadow + smooth curved golden-ochre dirt paths
+     * (no empty green void triangles!).
+     */
     fun drawGroundAndRoads(canvas: Canvas, camera: IsoCamera, timeSec: Float) {
-        // Lush emerald grass backdrop
-        canvas.drawColor(0xFF5FA836.toInt())
+        canvas.drawColor(0xFF68B639.toInt())
 
-        // Subtle sunlit checkerboard grass tiles across the farm
-        for (gx in 2..21) {
-            for (gy in 2..21) {
-                val checker = (gx + gy) % 2 == 0
-                val col = if (checker) 0xFF69B83C.toInt() else 0xFF5FAF36.toInt()
-                drawIsoDiamond(canvas, camera, gx + 0.5f, gy + 0.5f, 0.51f, 0.51f, 0f, col)
+        // Dynamically tile the visible viewport so grass checkerboard fills 100% edge-to-edge!
+        val tl = camera.screenToWorld(0f, 0f, PointF())
+        val tr = camera.screenToWorld(camera.viewportWidth, 0f, PointF())
+        val bl = camera.screenToWorld(0f, camera.viewportHeight, PointF())
+        val br = camera.screenToWorld(camera.viewportWidth, camera.viewportHeight, PointF())
+
+        val minX = floor(minOf(tl.x, tr.x, bl.x, br.x) - 1f).toInt()
+        val maxX = ceil(maxOf(tl.x, tr.x, bl.x, br.x) + 1f).toInt()
+        val minY = floor(minOf(tl.y, tr.y, bl.y, br.y) - 1f).toInt()
+        val maxY = ceil(maxOf(tl.y, tr.y, bl.y, br.y) + 1f).toInt()
+
+        for (gx in minX..maxX) {
+            for (gy in minY..maxY) {
+                val checker = ((gx + gy) and 1) == 0
+                val col = if (checker) 0xFF72C240.toInt() else 0xFF66B538.toInt()
+                drawIsoDiamond(canvas, camera, gx + 0.5f, gy + 0.5f, 0.515f, 0.515f, 0f, col)
             }
         }
 
-        // Warm ochre dirt courtyard & connecting farm roads (like the ad screenshots)
-        val dirtMain = 0xFFE5A95E.toInt()
-        val dirtEdge = 0xFFD49246.toInt()
+        // Smooth organic curved ochre dirt paths connecting all farm hubs (matching ad screenshots!)
+        drawCurvedDirtNetwork(canvas, camera)
 
-        // Central plaza + main counter road
-        drawRoadPatch(canvas, camera, 11.8f, 11.2f, 4.4f, 2.7f, dirtEdge, dirtMain)
-        // Road to Egg Coop
-        drawRoadPatch(canvas, camera, 8.8f, 9.2f, 2.1f, 1.8f, dirtEdge, dirtMain)
-        // Road to Wheat Field
-        drawRoadPatch(canvas, camera, 8.4f, 13.6f, 1.9f, 2.1f, dirtEdge, dirtMain)
-        // Road to Cow Pasture
-        drawRoadPatch(canvas, camera, 15.8f, 10.6f, 2.0f, 1.5f, dirtEdge, dirtMain)
-        // Road up to Barn & Bakery
-        drawRoadPatch(canvas, camera, 12.6f, 7.6f, 2.8f, 1.9f, dirtEdge, dirtMain)
-        // Customer promenade south of counter
-        drawRoadPatch(canvas, camera, 13.0f, 16.4f, 7.2f, 1.9f, 0xFFCFA567.toInt(), 0xFFEBC886.toInt())
+        // Chicken pen warm dirt yard
+        drawIsoDiamond(canvas, camera, 6.6f, 6.9f, 2.05f, 1.75f, 0f, 0xFFD99A52.toInt(), 0xFFA66B30.toInt(), 4f)
+        // Cow pasture rich dark-emerald clover meadow
+        drawIsoDiamond(canvas, camera, 19.2f, 11.4f, 1.95f, 1.95f, 0f, 0xFF4CA832.toInt(), 0xFF3A8A24.toInt(), 4f)
 
-        // Fenced chicken pen dirt floor
-        drawIsoDiamond(canvas, camera, 6.8f, 7.2f, 1.95f, 1.65f, 0f, 0xFFD79C57.toInt(), 0xFFA66F33.toInt(), 3f)
-        // Cow pasture rich meadow patch
-        drawIsoDiamond(canvas, camera, 18.2f, 10.8f, 1.85f, 1.85f, 0f, 0xFF4CA832.toInt(), 0xFF3E8E26.toInt(), 3f)
-
-        // Wildflowers gently swaying
-        val sway = sin(timeSec * 2.2f) * 2.5f
+        // Swaying meadow wildflowers & clover tufts
+        val sway = sin(timeSec * 2.4f) * 3f
         for ((idx, fl) in FarmWorld.FLOWER_POSITIONS.withIndex()) {
             camera.worldToScreen(fl.x, fl.y, 0f, p0)
-            val s = camera.tileW * 0.06f
-            fillPaint.color = 0xFF388E3C.toInt()
-            canvas.drawCircle(p0.x, p0.y + s * 0.4f, s * 1.1f, fillPaint)
+            val s = camera.tileW * 0.048f
+            fillPaint.color = 0xFF3E8E2E.toInt()
+            canvas.drawCircle(p0.x, p0.y + s * 0.5f, s * 1.4f, fillPaint)
             fillPaint.color = if (idx % 2 == 0) 0xFFFFF59D.toInt() else 0xFFFFFFFF.toInt()
-            canvas.drawCircle(p0.x - s + sway * 0.3f, p0.y - s * 0.4f, s * 0.65f, fillPaint)
-            canvas.drawCircle(p0.x + s + sway * 0.3f, p0.y, s * 0.55f, fillPaint)
+            canvas.drawCircle(p0.x - s * 1.1f + sway * 0.3f, p0.y - s * 0.3f, s * 0.72f, fillPaint)
+            canvas.drawCircle(p0.x + s * 1.0f + sway * 0.3f, p0.y + s * 0.1f, s * 0.65f, fillPaint)
             fillPaint.color = 0xFFFFB300.toInt()
-            canvas.drawCircle(p0.x - s + sway * 0.3f, p0.y - s * 0.4f, s * 0.25f, fillPaint)
+            canvas.drawCircle(p0.x - s * 1.1f + sway * 0.3f, p0.y - s * 0.3f, s * 0.3f, fillPaint)
+            canvas.drawCircle(p0.x + s * 1.0f + sway * 0.3f, p0.y + s * 0.1f, s * 0.28f, fillPaint)
         }
     }
 
-    private fun drawRoadPatch(
-        canvas: Canvas,
-        camera: IsoCamera,
-        cx: Float,
-        cy: Float,
-        halfW: Float,
-        halfH: Float,
-        borderColor: Int,
-        fillColor: Int
-    ) {
-        drawIsoDiamond(canvas, camera, cx, cy, halfW + 0.18f, halfH + 0.18f, 0f, borderColor)
-        drawIsoDiamond(canvas, camera, cx, cy, halfW, halfH, 0f, fillColor)
+    private fun drawCurvedDirtNetwork(canvas: Canvas, camera: IsoCamera) {
+        val baseW = camera.tileW * 1.08f
+        roadBorderPaint.strokeWidth = baseW + 14f
+        roadFillPaint.strokeWidth = baseW
+        roadHighlightPaint.strokeWidth = baseW * 0.58f
+
+        // Build continuous smooth rounded paths across the farm
+        roadPath.reset()
+        // 1. Main market plaza loop behind counter
+        addCurve(roadPath, camera, listOf(
+            7.4f to 15.0f, 7.6f to 12.6f, 9.6f to 12.8f, 12.8f to 13.0f, 16.4f to 12.6f, 16.6f to 11.4f
+        ))
+        // 2. Egg Coop -> Central Plaza -> Barn & Bakery
+        addCurve(roadPath, camera, listOf(
+            9.0f to 8.8f, 11.2f to 10.2f, 12.6f to 12.4f
+        ))
+        addCurve(roadPath, camera, listOf(
+            11.4f to 7.4f, 14.4f to 7.8f, 14.8f to 10.6f, 13.2f to 13.0f
+        ))
+        // 3. Branch to Patisserie & Dairy
+        addCurve(roadPath, camera, listOf(
+            6.2f to 10.8f, 8.8f to 11.4f, 11.4f to 10.2f
+        ))
+        addCurve(roadPath, camera, listOf(
+            14.8f to 7.8f, 17.6f to 8.4f, 16.8f to 11.2f
+        ))
+
+        canvas.drawPath(roadPath, roadBorderPaint)
+        canvas.drawPath(roadPath, roadFillPaint)
+        canvas.drawPath(roadPath, roadHighlightPaint)
+
+        // Central plaza warm cobblestone-tinted open courtyard
+        camera.worldToScreen(12.2f, 12.0f, 0f, p0)
+        fillPaint.color = 0xFFECA95A.toInt()
+        canvas.drawOval(p0.x - camera.tileW * 2.2f, p0.y - camera.tileH * 1.65f, p0.x + camera.tileW * 2.2f, p0.y + camera.tileH * 1.65f, fillPaint)
+
+        // Southern sunny customer walkway promenade
+        roadPath.reset()
+        addCurve(roadPath, camera, listOf(
+            4.2f to 18.2f, 8.6f to 16.9f, 13.2f to 16.7f, 17.6f to 16.9f, 21.8f to 18.2f
+        ))
+        roadBorderPaint.strokeWidth = baseW * 1.18f + 14f
+        roadFillPaint.color = 0xFFF2CC88.toInt()
+        roadFillPaint.strokeWidth = baseW * 1.18f
+        canvas.drawPath(roadPath, roadBorderPaint)
+        canvas.drawPath(roadPath, roadFillPaint)
+        roadFillPaint.color = 0xFFECA95A.toInt()
+    }
+
+    private fun addCurve(target: Path, camera: IsoCamera, pts: List<Pair<Float, Float>>) {
+        if (pts.size < 2) return
+        val scr = pts.map { camera.worldToScreen(it.first, it.second, 0f, PointF()) }
+        target.moveTo(scr[0].x, scr[0].y)
+        if (scr.size == 2) {
+            target.lineTo(scr[1].x, scr[1].y)
+            return
+        }
+        for (i in 1 until scr.size - 1) {
+            val midX = (scr[i].x + scr[i + 1].x) * 0.5f
+            val midY = (scr[i].y + scr[i + 1].y) * 0.5f
+            target.quadTo(scr[i].x, scr[i].y, midX, midY)
+        }
+        target.lineTo(scr.last().x, scr.last().y)
     }
 
     fun drawBarn(canvas: Canvas, camera: IsoCamera) {
-        val cx = FarmWorld.BARN_X
-        val cy = FarmWorld.BARN_Y
-
-        // Soft barn ground shadow
-        drawIsoDiamond(canvas, camera, cx + 0.2f, cy + 0.3f, 2.0f, 1.55f, 0f, Color.argb(55, 20, 35, 15))
-
-        // Tall cylindrical-ish red silo on left of barn
-        drawIsoBox(
-            canvas, camera,
-            cx - 2.15f, cy - 0.3f, 0.55f, 0.55f, 2.45f,
-            topColor = 0xFFB0BEC5.toInt(),
-            leftColor = 0xFFC62828.toInt(),
-            rightColor = 0xFF9E1F1F.toInt()
-        )
-        // Silo dome cap
-        camera.worldToScreen(cx - 2.15f, cy - 0.3f, 2.55f, p0)
-        val siloR = camera.tileW * 0.38f
-        fillPaint.color = 0xFFECEFF1.toInt()
-        canvas.drawArc(p0.x - siloR, p0.y - siloR * 0.9f, p0.x + siloR, p0.y + siloR * 0.5f, 180f, 180f, true, fillPaint)
-        strokePaint.color = 0xFF455A64.toInt()
-        strokePaint.strokeWidth = 2.5f
-        canvas.drawArc(p0.x - siloR, p0.y - siloR * 0.9f, p0.x + siloR, p0.y + siloR * 0.5f, 180f, 180f, false, strokePaint)
-
-        // Main red barn body
-        drawIsoBox(
-            canvas, camera,
-            cx, cy, 1.55f, 1.15f, 1.75f,
-            topColor = 0xFF2E7D32.toInt(),
-            leftColor = 0xFFD32F2F.toInt(),
-            rightColor = 0xFFB71C1C.toInt()
-        )
-
-        // Pitched green gambrel roof ridge
-        val rLeft = camera.worldToScreen(cx - 1.7f, cy, 1.75f, PointF())
-        val rRight = camera.worldToScreen(cx + 1.7f, cy, 1.75f, PointF())
-        val rFront = camera.worldToScreen(cx, cy + 1.3f, 1.72f, PointF())
-        val rBack = camera.worldToScreen(cx, cy - 1.3f, 1.72f, PointF())
-        val peakA = camera.worldToScreen(cx - 1.45f, cy, 2.85f, PointF())
-        val peakB = camera.worldToScreen(cx + 1.45f, cy, 2.85f, PointF())
-
-        // Roof front slope
-        path.reset()
-        path.moveTo(peakA.x, peakA.y)
-        path.lineTo(peakB.x, peakB.y)
-        path.lineTo(rRight.x, rRight.y)
-        path.lineTo(rFront.x, rFront.y)
-        path.lineTo(rLeft.x, rLeft.y)
-        path.close()
-        fillPaint.color = 0xFF388E3C.toInt()
-        canvas.drawPath(path, fillPaint)
-        strokePaint.color = 0xFF1B5E20.toInt()
-        strokePaint.strokeWidth = 3f
-        canvas.drawPath(path, strokePaint)
-
-        // Roof back accent
-        path.reset()
-        path.moveTo(peakA.x, peakA.y)
-        path.lineTo(peakB.x, peakB.y)
-        path.lineTo(rBack.x, rBack.y)
-        path.close()
-        fillPaint.color = 0xFF2E7D32.toInt()
-        canvas.drawPath(path, fillPaint)
-
-        // White trim barn doors (classic X-framed double doors)
-        val doorCenter = camera.worldToScreen(cx, cy + 1.16f, 0.65f, PointF())
-        val dw = camera.tileW * 0.42f
-        val dh = camera.heightScale * 0.56f
-        rect.set(doorCenter.x - dw, doorCenter.y - dh, doorCenter.x + dw, doorCenter.y + dh * 0.85f)
-        fillPaint.color = 0xFFB71C1C.toInt()
-        canvas.drawRect(rect, fillPaint)
-        strokePaint.color = 0xFFFFFFFF.toInt()
-        strokePaint.strokeWidth = 4.5f
-        canvas.drawRect(rect, strokePaint)
-        canvas.drawLine(rect.centerX(), rect.top, rect.centerX(), rect.bottom, strokePaint)
-        canvas.drawLine(rect.left, rect.top, rect.centerX(), rect.bottom, strokePaint)
-        canvas.drawLine(rect.centerX(), rect.top, rect.right, rect.bottom, strokePaint)
-
-        // Hay loft window above doors
-        val loft = camera.worldToScreen(cx, cy + 1.15f, 1.55f, PointF())
-        val lw = dw * 0.48f
-        val lh = dh * 0.36f
-        rect.set(loft.x - lw, loft.y - lh, loft.x + lw, loft.y + lh)
-        fillPaint.color = 0xFF4E342E.toInt()
-        canvas.drawRect(rect, fillPaint)
-        fillPaint.color = 0xFFFBC02D.toInt()
-        canvas.drawRect(rect.left + 4f, rect.centerY(), rect.right - 4f, rect.bottom - 3f, fillPaint)
-        strokePaint.color = 0xFFFFFFFF.toInt()
-        strokePaint.strokeWidth = 3f
-        canvas.drawRect(rect, strokePaint)
+        camera.worldToScreen(FarmWorld.BARN_X, FarmWorld.BARN_Y, 0f, p0)
+        drawSoftShadow(canvas, p0.x, p0.y + camera.tileH * 0.25f, camera.tileW * 1.65f, camera.tileH * 1.05f)
+        atlas.drawAnchored(canvas, atlas.barn, p0.x, p0.y + camera.tileH * 0.65f, camera.tileW * 3.15f, anchorYRatio = 0.88f)
     }
 
     fun drawFenceLine(canvas: Canvas, camera: IsoCamera, x1: Float, y1: Float, x2: Float, y2: Float, posts: Int = 4) {
-        val rail1a = camera.worldToScreen(x1, y1, 0.38f, PointF())
-        val rail1b = camera.worldToScreen(x2, y2, 0.38f, PointF())
-        val rail2a = camera.worldToScreen(x1, y1, 0.18f, PointF())
-        val rail2b = camera.worldToScreen(x2, y2, 0.18f, PointF())
+        val rail1a = camera.worldToScreen(x1, y1, 0.42f, PointF())
+        val rail1b = camera.worldToScreen(x2, y2, 0.42f, PointF())
+        val rail2a = camera.worldToScreen(x1, y1, 0.20f, PointF())
+        val rail2b = camera.worldToScreen(x2, y2, 0.20f, PointF())
 
-        strokePaint.color = 0xFF6D4C41.toInt()
-        strokePaint.strokeWidth = (camera.tileW * 0.055f).coerceAtLeast(4f)
+        strokePaint.color = 0xFF5D3418.toInt()
+        strokePaint.strokeWidth = (camera.tileW * 0.068f).coerceAtLeast(7f)
         canvas.drawLine(rail1a.x, rail1a.y, rail1b.x, rail1b.y, strokePaint)
         canvas.drawLine(rail2a.x, rail2a.y, rail2b.x, rail2b.y, strokePaint)
 
-        strokePaint.color = 0xFFA16B3E.toInt()
-        strokePaint.strokeWidth = (camera.tileW * 0.032f).coerceAtLeast(2.5f)
-        canvas.drawLine(rail1a.x, rail1a.y - 1.5f, rail1b.x, rail1b.y - 1.5f, strokePaint)
-        canvas.drawLine(rail2a.x, rail2a.y - 1.5f, rail2b.x, rail2b.y - 1.5f, strokePaint)
+        strokePaint.color = 0xFFC0783E.toInt()
+        strokePaint.strokeWidth = (camera.tileW * 0.042f).coerceAtLeast(4.5f)
+        canvas.drawLine(rail1a.x, rail1a.y - 2f, rail1b.x, rail1b.y - 2f, strokePaint)
+        canvas.drawLine(rail2a.x, rail2a.y - 2f, rail2b.x, rail2b.y - 2f, strokePaint)
 
         for (i in 0..posts) {
             val t = i.toFloat() / posts
             val px = x1 + (x2 - x1) * t
             val py = y1 + (y2 - y1) * t
             val bot = camera.worldToScreen(px, py, 0f, PointF())
-            val top = camera.worldToScreen(px, py, 0.52f, PointF())
-            strokePaint.color = 0xFF5D4037.toInt()
-            strokePaint.strokeWidth = (camera.tileW * 0.07f).coerceAtLeast(6f)
+            val top = camera.worldToScreen(px, py, 0.58f, PointF())
+            strokePaint.color = 0xFF4E2A14.toInt()
+            strokePaint.strokeWidth = (camera.tileW * 0.088f).coerceAtLeast(10f)
             canvas.drawLine(bot.x, bot.y, top.x, top.y, strokePaint)
-            fillPaint.color = 0xFFC68B59.toInt()
-            canvas.drawCircle(top.x, top.y, (camera.tileW * 0.042f).coerceAtLeast(3.5f), fillPaint)
+            strokePaint.color = 0xFFA86432.toInt()
+            strokePaint.strokeWidth = (camera.tileW * 0.058f).coerceAtLeast(6.5f)
+            canvas.drawLine(bot.x, bot.y, top.x, top.y, strokePaint)
+            fillPaint.color = 0xFFD99A5C.toInt()
+            canvas.drawCircle(top.x, top.y, (camera.tileW * 0.045f).coerceAtLeast(5f), fillPaint)
         }
     }
 
     fun drawStation(canvas: Canvas, camera: IsoCamera, station: StationState, timeSec: Float) {
         if (!station.unlocked) return
         when (station.id) {
-            "egg_coop" -> drawEggCoopStation(canvas, camera, station)
+            "egg_coop" -> drawEggCoopStation(canvas, camera, station, timeSec)
             "wheat_field" -> drawWheatFieldStation(canvas, camera, station, timeSec)
             "cow_pasture" -> drawCowPastureStation(canvas, camera, station)
-            "bakery" -> drawProcessorBuilding(canvas, camera, station, 0xFFD84315.toInt(), 0xFFBF360C.toInt(), 0xFFFFAB91.toInt(), "🍞", timeSec)
-            "dairy" -> drawProcessorBuilding(canvas, camera, station, 0xFF29B6F6.toInt(), 0xFF0288D1.toInt(), 0xFFE1F5FE.toInt(), "🧀", timeSec)
-            "patisserie" -> drawProcessorBuilding(canvas, camera, station, 0xFFEC407A.toInt(), 0xFFC2185B.toInt(), 0xFFFCE4EC.toInt(), "🎂", timeSec)
+            "bakery" -> drawProcessorSpriteBuilding(canvas, camera, station, atlas.bakery, timeSec)
+            "dairy" -> drawProcessorSpriteBuilding(canvas, camera, station, atlas.dairy, timeSec)
+            "patisserie" -> drawProcessorSpriteBuilding(canvas, camera, station, atlas.patisserie, timeSec)
         }
     }
 
-    private fun drawEggCoopStation(canvas: Canvas, camera: IsoCamera, station: StationState) {
-        // Wooden coop house inside top corner of pen
-        drawIsoBox(
-            canvas, camera,
-            5.7f, 6.2f, 0.72f, 0.65f, 0.85f,
-            topColor = 0xFFB06D3B.toInt(),
-            leftColor = 0xFFFFE0B2.toInt(),
-            rightColor = 0xFFE6BE8A.toInt()
-        )
-        // Giant cute mound of white eggs in corner (iconic from screenshot 1!)
-        val moundCenter = camera.worldToScreen(7.7f, 6.4f, 0.1f, PointF())
-        val eggR = camera.tileW * 0.075f
+    private fun drawEggCoopStation(canvas: Canvas, camera: IsoCamera, station: StationState, timeSec: Float) {
+        // Cozy 3D Wooden Chicken Coop House inside pen
+        camera.worldToScreen(5.7f, 6.0f, 0f, p0)
+        drawSoftShadow(canvas, p0.x, p0.y + 8f, camera.tileW * 0.85f, camera.tileH * 0.55f)
+        atlas.drawAnchored(canvas, atlas.coop, p0.x, p0.y + camera.tileH * 0.35f, camera.tileW * 1.55f, anchorYRatio = 0.88f)
+
+        // Iconic mound of glossy white eggs inside pen corner (like screenshot 1!)
+        val moundCenter = camera.worldToScreen(7.7f, 6.2f, 0.08f, PointF())
+        val eggR = camera.tileW * 0.068f
         for (row in 0..2) {
             for (col in -2..2) {
                 val ox = col * eggR * 1.15f + (row % 2) * eggR * 0.5f
-                val oy = row * eggR * 0.65f - (2 - kotlin.math.abs(col)) * eggR * 0.35f
-                fillPaint.color = 0xFFE0DDD5.toInt()
+                val oy = row * eggR * 0.65f - (2 - kotlin.math.abs(col)) * eggR * 0.32f
+                fillPaint.color = 0xFFD8D0C5.toInt()
                 canvas.drawOval(moundCenter.x + ox - eggR, moundCenter.y + oy - eggR * 0.85f, moundCenter.x + ox + eggR, moundCenter.y + oy + eggR * 0.85f, fillPaint)
                 fillPaint.color = 0xFFFFFFFF.toInt()
-                canvas.drawOval(moundCenter.x + ox - eggR * 0.85f, moundCenter.y + oy - eggR * 0.9f, moundCenter.x + ox + eggR * 0.65f, moundCenter.y + oy + eggR * 0.55f, fillPaint)
+                canvas.drawOval(moundCenter.x + ox - eggR * 0.85f, moundCenter.y + oy - eggR * 0.9f, moundCenter.x + ox + eggR * 0.65f, moundCenter.y + oy + eggR * 0.52f, fillPaint)
             }
         }
 
-        // Blue egg-carton dispenser booth (iconic from screenshot 2!)
-        drawIsoBox(
-            canvas, camera,
-            station.pickupX - 0.55f, station.pickupY - 0.45f, 0.48f, 0.38f, 0.88f,
-            topColor = 0xFF42A5F5.toInt(),
-            leftColor = 0xFF1E88E5.toInt(),
-            rightColor = 0xFF1565C0.toInt()
+        // Studio 3D Blue Egg Dispenser Machine (iconic from screenshot 2!)
+        val machPulse = if (station.outputItems.size < station.maxOutputBuffer) sin(timeSec * 6f) * 0.025f else 0f
+        camera.worldToScreen(station.pickupX - 0.85f, station.pickupY - 0.65f, 0f, p0)
+        drawSoftShadow(canvas, p0.x, p0.y + 6f, camera.tileW * 0.62f, camera.tileH * 0.42f)
+        atlas.drawAnchored(
+            canvas, atlas.eggMachine, p0.x, p0.y + camera.tileH * 0.25f,
+            camera.tileW * 1.25f, anchorYRatio = 0.90f,
+            scaleX = 1f + machPulse, scaleY = 1f - machPulse
         )
-        // Pickup wooden pallet & stacked ready egg cartons
-        drawIsoDiamond(canvas, camera, station.pickupX, station.pickupY, 0.72f, 0.62f, 0.04f, 0xFF9E6B3B.toInt(), 0xFF5D4037.toInt(), 3f)
+
+        // Warm wooden pickup mat + stacked glossy egg crates
+        drawIsoDiamond(canvas, camera, station.pickupX, station.pickupY, 0.78f, 0.68f, 0.03f, 0xFFA66B36.toInt(), 0xFF5D3418.toInt(), 4f)
         drawStackedProductsAt(canvas, camera, station.pickupX, station.pickupY, 0.08f, station.outputItems)
     }
 
     private fun drawWheatFieldStation(canvas: Canvas, camera: IsoCamera, station: StationState, timeSec: Float) {
-        // Rich tilled soil plot
-        drawIsoDiamond(canvas, camera, station.worldX, station.worldY, 1.55f, 1.35f, 0.02f, 0xFF8D5B2B.toInt(), 0xFF5D3A1A.toInt(), 3f)
+        // Rich tilled dark farm earth
+        drawIsoDiamond(canvas, camera, station.worldX, station.worldY, 1.75f, 1.55f, 0.02f, 0xFF8C5626.toInt(), 0xFF5D3414.toInt(), 4.5f)
 
-        // Swaying golden wheat stalks
+        // Swaying golden wheat stalks with plump sunlit ears
         val wind = sin(timeSec * 2.8f) * camera.tileW * 0.045f
         for (ix in -2..2) {
             for (iy in -2..2) {
-                val wx = station.worldX + ix * 0.52f
-                val wy = station.worldY + iy * 0.46f
+                val wx = station.worldX + ix * 0.58f
+                val wy = station.worldY + iy * 0.52f
                 camera.worldToScreen(wx, wy, 0.04f, p0)
-                val h = camera.heightScale * 0.56f
-                val localWind = wind * (0.8f + 0.3f * cos(ix + timeSec * 2f))
-                strokePaint.color = 0xFFC78A16.toInt()
-                strokePaint.strokeWidth = 5f
-                canvas.drawLine(p0.x, p0.y, p0.x + localWind, p0.y - h, strokePaint)
+                val h = camera.heightScale * 0.62f
+                val lw = wind * (0.8f + 0.3f * cos(ix + timeSec * 2f))
+                strokePaint.color = 0xFFB87812.toInt()
+                strokePaint.strokeWidth = 6.5f
+                canvas.drawLine(p0.x, p0.y, p0.x + lw, p0.y - h, strokePaint)
                 fillPaint.color = 0xFFFFCA28.toInt()
-                canvas.drawOval(p0.x + localWind - 7f, p0.y - h - 10f, p0.x + localWind + 7f, p0.y - h + 6f, fillPaint)
+                canvas.drawOval(p0.x + lw - 10f, p0.y - h - 16f, p0.x + lw + 10f, p0.y - h + 8f, fillPaint)
+                fillPaint.color = 0xFFFFF176.toInt()
+                canvas.drawOval(p0.x + lw - 5f, p0.y - h - 13f, p0.x + lw + 2f, p0.y - h - 2f, fillPaint)
             }
         }
 
-        // Cute golden hay bales (like screenshot 1!)
-        drawIsoBox(canvas, camera, station.worldX + 1.2f, station.worldY + 1.0f, 0.38f, 0.28f, 0.36f, 0xFFFFD54F.toInt(), 0xFFF9A825.toInt(), 0xFFE68A00.toInt())
+        // Plump golden hay bales (like screenshot 1!)
+        camera.worldToScreen(station.worldX + 1.35f, station.worldY + 1.15f, 0f, p0)
+        drawSoftShadow(canvas, p0.x, p0.y + 4f, camera.tileW * 0.36f, camera.tileH * 0.22f)
+        atlas.drawAnchored(canvas, atlas.haybale, p0.x, p0.y + 8f, camera.tileW * 0.72f)
 
-        // Pickup mat & ready wheat bundles
-        drawIsoDiamond(canvas, camera, station.pickupX, station.pickupY, 0.68f, 0.62f, 0.04f, 0xFFA16F3A.toInt(), 0xFF5D4037.toInt(), 3f)
+        // Pickup mat + stacked wheat bundles
+        drawIsoDiamond(canvas, camera, station.pickupX, station.pickupY, 0.74f, 0.68f, 0.03f, 0xFFA66B36.toInt(), 0xFF5D3418.toInt(), 4f)
         drawStackedProductsAt(canvas, camera, station.pickupX, station.pickupY, 0.08f, station.outputItems)
     }
 
     private fun drawCowPastureStation(canvas: Canvas, camera: IsoCamera, station: StationState) {
-        // Hay feeding trough
-        drawIsoBox(canvas, camera, 17.6f, 9.6f, 0.65f, 0.26f, 0.32f, 0xFFFBC02D.toInt(), 0xFF8D6E63.toInt(), 0xFF6D4C41.toInt())
-        // Pickup crate stand for milk bottles
-        drawIsoDiamond(canvas, camera, station.pickupX, station.pickupY, 0.72f, 0.64f, 0.04f, 0xFF90CAF9.toInt(), 0xFF1976D2.toInt(), 3f)
+        // Golden hay bales in pasture
+        camera.worldToScreen(18.0f, 10.2f, 0f, p0)
+        drawSoftShadow(canvas, p0.x, p0.y + 4f, camera.tileW * 0.34f, camera.tileH * 0.20f)
+        atlas.drawAnchored(canvas, atlas.haybale, p0.x, p0.y + 8f, camera.tileW * 0.68f)
+
+        // Fresh blue-bordered milk pickup mat + milk bottles
+        drawIsoDiamond(canvas, camera, station.pickupX, station.pickupY, 0.78f, 0.70f, 0.03f, 0xFF90CAF9.toInt(), 0xFF1565C0.toInt(), 4f)
         drawStackedProductsAt(canvas, camera, station.pickupX, station.pickupY, 0.08f, station.outputItems)
     }
 
-    private fun drawProcessorBuilding(
+    private fun drawProcessorSpriteBuilding(
         canvas: Canvas,
         camera: IsoCamera,
         station: StationState,
-        wallLeft: Int,
-        wallRight: Int,
-        roofColor: Int,
-        badge: String,
+        buildingBmp: android.graphics.Bitmap,
         timeSec: Float
     ) {
-        // Soft shadow
-        drawIsoDiamond(canvas, camera, station.worldX + 0.15f, station.worldY + 0.2f, 1.15f, 1.0f, 0f, Color.argb(55, 20, 35, 15))
+        val active = station.hasAllInputs() && station.outputItems.size < station.maxOutputBuffer
+        val wobble = if (active) sin(timeSec * 9.5f) * 0.035f else 0f
 
-        // Main workshop structure
-        val pulse = if (station.hasAllInputs() && station.outputItems.size < station.maxOutputBuffer) {
-            1f + sin(timeSec * 9f) * 0.03f
-        } else 1f
+        // Input dropoff mat (warm amber)
+        drawIsoDiamond(canvas, camera, station.dropoffX, station.dropoffY, 0.65f, 0.60f, 0.03f, 0xFFFFE082.toInt(), 0xFFEF6C00.toInt(), 4f)
+        // Output pickup mat (fresh emerald)
+        drawIsoDiamond(canvas, camera, station.pickupX, station.pickupY, 0.68f, 0.62f, 0.03f, 0xFFA5D6A7.toInt(), 0xFF2E7D32.toInt(), 4f)
 
-        drawIsoBox(
-            canvas, camera,
-            station.worldX, station.worldY, 0.92f * pulse, 0.82f * pulse, 1.18f * pulse,
-            topColor = roofColor,
-            leftColor = wallLeft,
-            rightColor = wallRight
+        // Studio 3D Building Sprite with soft shadow & rhythmic squash-and-stretch while crafting!
+        camera.worldToScreen(station.worldX, station.worldY, 0f, p0)
+        drawSoftShadow(canvas, p0.x, p0.y + camera.tileH * 0.22f, camera.tileW * 1.18f, camera.tileH * 0.76f)
+        atlas.drawAnchored(
+            canvas, buildingBmp, p0.x, p0.y + camera.tileH * 0.55f,
+            camera.tileW * 2.25f, anchorYRatio = 0.87f,
+            scaleX = 1f + wobble, scaleY = 1f - wobble
         )
 
-        // Small chimney on roof
-        drawIsoBox(
-            canvas, camera,
-            station.worldX - 0.42f, station.worldY - 0.38f, 0.22f, 0.22f, 0.55f,
-            topColor = 0xFF5D4037.toInt(),
-            leftColor = 0xFF795548.toInt(),
-            rightColor = 0xFF4E342E.toInt(),
-            baseZ = 1.18f * pulse
-        )
-
-        // Badge sign above building
-        camera.worldToScreen(station.worldX, station.worldY, 1.65f, p0)
-        val r = camera.tileW * 0.24f
-        fillPaint.color = 0xFFFFFFFF.toInt()
-        canvas.drawCircle(p0.x, p0.y, r, fillPaint)
-        strokePaint.color = wallRight
-        strokePaint.strokeWidth = 3.5f
-        canvas.drawCircle(p0.x, p0.y, r, strokePaint)
-        fillPaint.color = 0xFF2B1E16.toInt()
-        fillPaint.textAlign = Paint.Align.CENTER
-        fillPaint.textSize = r * 1.18f
-        canvas.drawText(badge, p0.x, p0.y + r * 0.42f, fillPaint)
-
-        // Input dropoff mat (amber)
-        drawIsoDiamond(canvas, camera, station.dropoffX, station.dropoffY, 0.58f, 0.54f, 0.04f, 0xFFFFE082.toInt(), 0xFFF57F17.toInt(), 3f)
-        // Draw small input stock count pill
+        // Crisp input stock badge on dropoff mat
         val totalIn = station.inputStock.values.sum()
+        camera.worldToScreen(station.dropoffX, station.dropoffY, 0.22f, p0)
         if (totalIn > 0) {
-            camera.worldToScreen(station.dropoffX, station.dropoffY, 0.25f, p0)
-            fillPaint.color = 0xFF5D4037.toInt()
-            fillPaint.textSize = camera.tileW * 0.17f
+            val pillW = camera.tileW * 0.52f
+            rect.set(p0.x - pillW * 0.5f, p0.y - 18f, p0.x + pillW * 0.5f, p0.y + 18f)
+            fillPaint.color = 0xE63E2723.toInt()
+            canvas.drawRoundRect(rect, 14f, 14f, fillPaint)
+            fillPaint.color = 0xFFFFE082.toInt()
+            fillPaint.textAlign = Paint.Align.CENTER
+            fillPaint.textSize = (camera.tileW * 0.13f).coerceIn(18f, 30f)
             fillPaint.isFakeBoldText = true
-            canvas.drawText("Girdi: $totalIn", p0.x, p0.y, fillPaint)
+            canvas.drawText("Stok: $totalIn", p0.x, p0.y + 7f, fillPaint)
+        } else {
+            // Subtle icon of required input so player immediately sees what to drop!
+            val req = station.inputRequirements.firstOrNull()
+            if (req != null) {
+                atlas.drawAnchored(canvas, atlas.productBitmap(req), p0.x, p0.y + 8f, camera.tileW * 0.34f, alpha = 155)
+            }
         }
 
-        // Output pickup mat (fresh green)
-        drawIsoDiamond(canvas, camera, station.pickupX, station.pickupY, 0.62f, 0.56f, 0.04f, 0xFFA5D6A7.toInt(), 0xFF2E7D32.toInt(), 3f)
+        // Output products stacked on pickup mat
         drawStackedProductsAt(canvas, camera, station.pickupX, station.pickupY, 0.08f, station.outputItems)
 
-        // Progress bar when actively crafting
+        // Sleek crafting progress bar floating cleanly above roof
         if (station.progress > 0.01f) {
-            camera.worldToScreen(station.worldX, station.worldY, 1.15f, p0)
-            val bw = camera.tileW * 0.68f
-            val bh = 11f
+            camera.worldToScreen(station.worldX, station.worldY, 1.85f, p0)
+            val bw = camera.tileW * 0.78f
+            val bh = 16f
             rect.set(p0.x - bw * 0.5f, p0.y, p0.x + bw * 0.5f, p0.y + bh)
-            fillPaint.color = 0xCC2B1E16.toInt()
-            canvas.drawRoundRect(rect, 6f, 6f, fillPaint)
-            rect.set(p0.x - bw * 0.5f + 2f, p0.y + 2f, p0.x - bw * 0.5f + 2f + (bw - 4f) * station.progress.coerceIn(0f, 1f), p0.y + bh - 2f)
+            fillPaint.color = 0xDC2B1E16.toInt()
+            canvas.drawRoundRect(rect, 8f, 8f, fillPaint)
+            strokePaint.color = Color.WHITE
+            strokePaint.strokeWidth = 2.5f
+            canvas.drawRoundRect(rect, 8f, 8f, strokePaint)
+            rect.set(p0.x - bw * 0.5f + 3f, p0.y + 3f, p0.x - bw * 0.5f + 3f + (bw - 6f) * station.progress.coerceIn(0f, 1f), p0.y + bh - 3f)
             fillPaint.color = 0xFF66BB6A.toInt()
-            canvas.drawRoundRect(rect, 5f, 5f, fillPaint)
+            canvas.drawRoundRect(rect, 6f, 6f, fillPaint)
         }
     }
 
     fun drawMarketCounter(canvas: Canvas, camera: IsoCamera, shelves: List<CounterShelf>, unlockedProducts: Set<ProductType>) {
-        // Long wooden market counter beam spanning from COUNTER_START_X to COUNTER_END_X
         val midX = (FarmWorld.COUNTER_START_X + FarmWorld.COUNTER_END_X) * 0.5f
         val halfLen = (FarmWorld.COUNTER_END_X - FarmWorld.COUNTER_START_X) * 0.5f + 0.35f
 
-        drawIsoDiamond(canvas, camera, midX + 0.1f, FarmWorld.COUNTER_Y + 0.25f, halfLen + 0.1f, 0.55f, 0f, Color.argb(60, 20, 20, 15))
+        // Ground shadow under long market counter
+        drawIsoDiamond(canvas, camera, midX + 0.12f, FarmWorld.COUNTER_Y + 0.28f, halfLen + 0.15f, 0.58f, 0f, Color.argb(68, 28, 22, 14))
+
+        // Chunky oak-and-mahogany rustic market counter (matching screenshots 1 & 2!)
         drawIsoBox(
             canvas, camera,
-            midX, FarmWorld.COUNTER_Y, halfLen, 0.42f, 0.58f,
-            topColor = 0xFFC67C43.toInt(),
-            leftColor = 0xFF9C5227.toInt(),
-            rightColor = 0xFF7B3E1C.toInt()
+            midX, FarmWorld.COUNTER_Y, halfLen, 0.44f, 0.62f,
+            topColor = 0xFFD48948.toInt(),
+            leftColor = 0xFFA45526.toInt(),
+            rightColor = 0xFF7D3D19.toInt()
         )
 
-        // Cash register at SELL position
+        // Bright cyan POS cash register right at SELL pad
         drawIsoBox(
             canvas, camera,
-            FarmWorld.SELL_PAD_X, FarmWorld.COUNTER_Y, 0.32f, 0.26f, 0.28f,
+            FarmWorld.SELL_PAD_X, FarmWorld.COUNTER_Y, 0.36f, 0.28f, 0.32f,
             topColor = 0xFF4FC3F7.toInt(),
             leftColor = 0xFF0288D1.toInt(),
             rightColor = 0xFF01579B.toInt(),
-            baseZ = 0.58f
+            baseZ = 0.62f
         )
 
-        // Product shelves on top of counter
+        // Display trays & stacked 3D product sprites on the counter
         for (shelf in shelves) {
             if (shelf.product !in unlockedProducts) continue
-            // Subtle tray highlight
-            drawIsoDiamond(canvas, camera, shelf.worldX, shelf.worldY, 0.42f, 0.32f, 0.60f, 0xFF8D4E24.toInt(), 0xFFFFE0B2.toInt(), 2f)
+            drawIsoDiamond(canvas, camera, shelf.worldX, shelf.worldY, 0.48f, 0.34f, 0.64f, 0xFF8C4920.toInt(), 0xFFFFE0B2.toInt(), 2.5f)
             if (shelf.items.isNotEmpty()) {
-                drawStackedProductsAt(canvas, camera, shelf.worldX, shelf.worldY, 0.62f, shelf.items)
+                drawStackedProductsAt(canvas, camera, shelf.worldX, shelf.worldY, 0.66f, shelf.items)
             } else {
-                // Ghost icon hint on empty shelf so player knows what goes there
                 camera.worldToScreen(shelf.worldX, shelf.worldY, 0.72f, p0)
-                fillPaint.color = Color.argb(150, 255, 255, 255)
-                fillPaint.textAlign = Paint.Align.CENTER
-                fillPaint.textSize = camera.tileW * 0.20f
-                canvas.drawText(shelf.product.emoji, p0.x, p0.y + 6f, fillPaint)
+                atlas.drawAnchored(canvas, atlas.productBitmap(shelf.product), p0.x, p0.y + 4f, camera.tileW * 0.30f, alpha = 125)
             }
         }
     }
 
-    fun drawCashBundle(canvas: Canvas, camera: IsoCamera, bundle: CashBundle, timeSec: Float) {
+    fun drawCashBundle(canvas: Canvas, camera: IsoCamera, bundle: CashBundle) {
         val bounce = if (bundle.spawnAge < 0.35f) {
-            sin((bundle.spawnAge / 0.35f) * PI).toFloat() * 0.32f
+            sin((bundle.spawnAge / 0.35f) * PI).toFloat() * 0.35f
         } else 0f
-        val z = bundle.stackHeight * 0.11f + bounce
-        drawIsoBox(
-            canvas, camera,
-            bundle.worldX, bundle.worldY, 0.26f, 0.16f, 0.11f,
-            topColor = 0xFF43D16A.toInt(),
-            leftColor = 0xFF2E9E4E.toInt(),
-            rightColor = 0xFF1F7A38.toInt(),
-            outlineColor = 0xFF145225.toInt(),
-            baseZ = z
-        )
-        // White paper strap across top of banknote stack
-        drawIsoDiamond(canvas, camera, bundle.worldX, bundle.worldY, 0.08f, 0.15f, z + 0.115f, 0xFFF1F8E9.toInt())
+        val z = bundle.stackHeight * 0.13f + bounce
+        camera.worldToScreen(bundle.worldX, bundle.worldY, z, p0)
+        if (bundle.stackHeight == 0) {
+            drawSoftShadow(canvas, p0.x, p0.y + 4f, camera.tileW * 0.22f, camera.tileH * 0.14f)
+        }
+        atlas.drawAnchored(canvas, atlas.cashStack, p0.x, p0.y + 8f, camera.tileW * 0.42f, anchorYRatio = 0.78f)
     }
 
     fun drawTree(canvas: Canvas, camera: IsoCamera, wx: Float, wy: Float, timeSec: Float) {
         camera.worldToScreen(wx, wy, 0f, p0)
-        val r = camera.tileW * 0.42f
-        // Shadow
-        canvas.drawOval(p0.x - r * 0.9f, p0.y - r * 0.35f, p0.x + r * 0.9f, p0.y + r * 0.45f, shadowPaint)
-        // Trunk
-        val tw = r * 0.24f
-        val th = r * 0.75f
-        fillPaint.color = 0xFF6D4C41.toInt()
-        rect.set(p0.x - tw, p0.y - th, p0.x + tw, p0.y + r * 0.1f)
-        canvas.drawRoundRect(rect, 6f, 6f, fillPaint)
-        // Plump layered cartoon foliage puffs
-        val sway = sin(timeSec * 1.6f + wx) * 3f
-        val cy = p0.y - th * 1.05f
-        fillPaint.color = 0xFF2E7D32.toInt()
-        canvas.drawCircle(p0.x - r * 0.38f + sway, cy + r * 0.15f, r * 0.62f, fillPaint)
-        canvas.drawCircle(p0.x + r * 0.38f + sway, cy + r * 0.12f, r * 0.58f, fillPaint)
-        fillPaint.color = 0xFF43A047.toInt()
-        canvas.drawCircle(p0.x + sway, cy - r * 0.22f, r * 0.74f, fillPaint)
-        fillPaint.color = 0xFF66BB6A.toInt()
-        canvas.drawCircle(p0.x - r * 0.16f + sway, cy - r * 0.42f, r * 0.44f, fillPaint)
+        val swayDeg = sin(timeSec * 1.4f + wx * 0.9f) * 1.8f
+        drawSoftShadow(canvas, p0.x, p0.y + 6f, camera.tileW * 0.52f, camera.tileH * 0.34f)
+        atlas.drawAnchored(canvas, atlas.tree, p0.x, p0.y + 12f, camera.tileW * 1.18f, anchorYRatio = 0.92f, rotationDeg = swayDeg)
     }
 
     fun drawStackedProductsAt(
@@ -570,11 +514,11 @@ class WorldSprites {
             val layer = i / 2
             val ox = (col - 0.5f) * 0.26f
             val oy = (col - 0.5f) * 0.10f
-            drawProductIcon3D(canvas, camera, wx + ox, wy + oy, baseZ + layer * 0.16f, visible[i], 1.0f)
+            drawProductSprite(canvas, camera, wx + ox, wy + oy, baseZ + layer * 0.17f, visible[i], 1.0f)
         }
     }
 
-    fun drawProductIcon3D(
+    fun drawProductSprite(
         canvas: Canvas,
         camera: IsoCamera,
         wx: Float,
@@ -584,85 +528,7 @@ class WorldSprites {
         scale: Float = 1.0f
     ) {
         camera.worldToScreen(wx, wy, wz, p0)
-        val s = camera.tileW * 0.16f * scale
-        when (type) {
-            ProductType.EGG -> {
-                // Wooden egg tray + white eggs on top
-                rect.set(p0.x - s * 1.15f, p0.y - s * 0.45f, p0.x + s * 1.15f, p0.y + s * 0.55f)
-                fillPaint.color = 0xFFB87A3D.toInt()
-                canvas.drawRoundRect(rect, 5f, 5f, fillPaint)
-                strokePaint.color = 0xFF5D4037.toInt()
-                strokePaint.strokeWidth = 2f
-                canvas.drawRoundRect(rect, 5f, 5f, strokePaint)
-                fillPaint.color = 0xFFFFFFFF.toInt()
-                canvas.drawCircle(p0.x - s * 0.52f, p0.y - s * 0.22f, s * 0.36f, fillPaint)
-                canvas.drawCircle(p0.x, p0.y - s * 0.28f, s * 0.38f, fillPaint)
-                canvas.drawCircle(p0.x + s * 0.52f, p0.y - s * 0.22f, s * 0.36f, fillPaint)
-            }
-            ProductType.WHEAT -> {
-                // Golden wheat sheaf tied with red band
-                rect.set(p0.x - s * 1.15f, p0.y - s * 0.5f, p0.x + s * 1.15f, p0.y + s * 0.5f)
-                fillPaint.color = 0xFFFFCA28.toInt()
-                canvas.drawRoundRect(rect, s * 0.4f, s * 0.4f, fillPaint)
-                strokePaint.color = 0xFFAD7410.toInt()
-                strokePaint.strokeWidth = 2f
-                canvas.drawRoundRect(rect, s * 0.4f, s * 0.4f, strokePaint)
-                fillPaint.color = 0xFFE53935.toInt()
-                canvas.drawRect(p0.x - s * 0.18f, p0.y - s * 0.5f, p0.x + s * 0.18f, p0.y + s * 0.5f, fillPaint)
-            }
-            ProductType.MILK -> {
-                // Glass milk bottle with blue cap
-                rect.set(p0.x - s * 0.58f, p0.y - s * 0.72f, p0.x + s * 0.58f, p0.y + s * 0.6f)
-                fillPaint.color = 0xFFF2FAFF.toInt()
-                canvas.drawRoundRect(rect, s * 0.35f, s * 0.35f, fillPaint)
-                strokePaint.color = 0xFF1976D2.toInt()
-                strokePaint.strokeWidth = 2f
-                canvas.drawRoundRect(rect, s * 0.35f, s * 0.35f, strokePaint)
-                fillPaint.color = 0xFF29B6F6.toInt()
-                canvas.drawRect(p0.x - s * 0.48f, p0.y - s * 0.12f, p0.x + s * 0.48f, p0.y + s * 0.22f, fillPaint)
-                fillPaint.color = 0xFF0288D1.toInt()
-                canvas.drawRect(p0.x - s * 0.34f, p0.y - s * 0.92f, p0.x + s * 0.34f, p0.y - s * 0.68f, fillPaint)
-            }
-            ProductType.BREAD -> {
-                // Warm crusty golden loaf with slash marks
-                rect.set(p0.x - s * 1.05f, p0.y - s * 0.58f, p0.x + s * 1.05f, p0.y + s * 0.52f)
-                fillPaint.color = 0xFFD9822B.toInt()
-                canvas.drawRoundRect(rect, s * 0.45f, s * 0.45f, fillPaint)
-                strokePaint.color = 0xFF7B3F00.toInt()
-                strokePaint.strokeWidth = 2f
-                canvas.drawRoundRect(rect, s * 0.45f, s * 0.45f, strokePaint)
-                strokePaint.color = 0xFFFFE0B2.toInt()
-                canvas.drawLine(p0.x - s * 0.4f, p0.y - s * 0.32f, p0.x - s * 0.1f, p0.y + s * 0.18f, strokePaint)
-                canvas.drawLine(p0.x + s * 0.15f, p0.y - s * 0.32f, p0.x + s * 0.45f, p0.y + s * 0.18f, strokePaint)
-            }
-            ProductType.CHEESE -> {
-                // Golden cheese wheel wedge with holes
-                path.reset()
-                path.moveTo(p0.x - s, p0.y + s * 0.45f)
-                path.lineTo(p0.x + s, p0.y + s * 0.45f)
-                path.lineTo(p0.x + s * 0.7f, p0.y - s * 0.55f)
-                path.lineTo(p0.x - s * 0.75f, p0.y - s * 0.15f)
-                path.close()
-                fillPaint.color = 0xFFFFD54F.toInt()
-                canvas.drawPath(path, fillPaint)
-                strokePaint.color = 0xFFD48806.toInt()
-                strokePaint.strokeWidth = 2f
-                canvas.drawPath(path, strokePaint)
-                fillPaint.color = 0xFFE69D14.toInt()
-                canvas.drawCircle(p0.x - s * 0.2f, p0.y + s * 0.12f, s * 0.18f, fillPaint)
-                canvas.drawCircle(p0.x + s * 0.35f, p0.y - s * 0.05f, s * 0.15f, fillPaint)
-            }
-            ProductType.CAKE -> {
-                // Strawberry frosted farm cake
-                rect.set(p0.x - s * 0.9f, p0.y - s * 0.4f, p0.x + s * 0.9f, p0.y + s * 0.55f)
-                fillPaint.color = 0xFFFFF8E1.toInt()
-                canvas.drawRoundRect(rect, s * 0.25f, s * 0.25f, fillPaint)
-                rect.set(p0.x - s * 0.92f, p0.y - s * 0.56f, p0.x + s * 0.92f, p0.y - s * 0.02f)
-                fillPaint.color = 0xFFF48FB1.toInt()
-                canvas.drawRoundRect(rect, s * 0.3f, s * 0.3f, fillPaint)
-                fillPaint.color = 0xFFE53935.toInt()
-                canvas.drawCircle(p0.x, p0.y - s * 0.65f, s * 0.26f, fillPaint)
-            }
-        }
+        val w = if (type == ProductType.MILK) camera.tileW * 0.25f * scale else camera.tileW * 0.36f * scale
+        atlas.drawAnchored(canvas, atlas.productBitmap(type), p0.x, p0.y + 6f, w, anchorYRatio = 0.78f)
     }
 }

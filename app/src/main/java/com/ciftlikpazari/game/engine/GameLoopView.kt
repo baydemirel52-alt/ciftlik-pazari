@@ -18,7 +18,11 @@ class GameLoopView @JvmOverloads constructor(
 ) : SurfaceView(context, attrs), SurfaceHolder.Callback, Runnable {
 
     val camera = IsoCamera()
-    private val renderer = FarmRenderer()
+    private val renderer = FarmRenderer(context)
+
+    fun toggleCameraZoom() {
+        camera.toggleZoom()
+    }
 
     var simulation: GameSimulation? = null
     var onHudUpdate: ((HudSnapshot) -> Unit)? = null

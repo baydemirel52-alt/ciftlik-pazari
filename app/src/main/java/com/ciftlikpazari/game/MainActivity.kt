@@ -50,6 +50,7 @@ class MainActivity : AppCompatActivity() {
 
         val loadResult = saveManager.load(simulation)
         soundEngine.enabled = loadResult.soundEnabled
+        soundEngine.musicEnabled = loadResult.musicEnabled
         hapticEngine.enabled = loadResult.hapticsEnabled
 
         simulation.onUpgradeBoothEntered = {
@@ -64,19 +65,25 @@ class MainActivity : AppCompatActivity() {
         binding.gameView.onHudUpdate = { snapshot ->
             runOnUiThread { updateHud(snapshot) }
         }
-        binding.gameView.onAutoSaveTick = {
-            synchronized(simulation) {
-                saveManager.save(simulation, soundEngine.enabled, hapticEngine.enabled)
-            }
-        }
+        binding.gameView.onAutoSaveTick = { saveGame() }
 
         binding.btnUpgrades.setOnClickListener { showUpgradesDialog() }
         binding.btnSettings.setOnClickListener { showSettingsDialog() }
+        binding.btnZoom.setOnClickListener {
+            binding.gameView.toggleCameraZoom()
+            hapticEngine.lightTick()
+        }
 
         setupWelcomeOverlay(loadResult.isFirstLaunch)
 
         if (!loadResult.isFirstLaunch && loadResult.offlineReward > 0L) {
             showOfflineEarningsDialog(loadResult.offlineSeconds, loadResult.offlineReward)
+        }
+    }
+
+    private fun saveGame() {
+        synchronized(simulation) {
+            saveManager.save(simulation, soundEngine.enabled, soundEngine.musicEnabled, hapticEngine.enabled)
         }
     }
 
@@ -113,11 +120,10 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnStartPlay.setOnClickListener {
             soundEngine.playUnlock()
+            soundEngine.startMusic()
             hapticEngine.mediumPulse()
             binding.welcomeOverlay.visibility = View.GONE
-            synchronized(simulation) {
-                saveManager.save(simulation, soundEngine.enabled, hapticEngine.enabled)
-            }
+            saveGame()
         }
     }
 
@@ -224,9 +230,7 @@ class MainActivity : AppCompatActivity() {
                     setOnClickListener {
                         val bought = synchronized(simulation) { simulation.buyUpgrade(type) }
                         if (bought) {
-                            synchronized(simulation) {
-                                saveManager.save(simulation, soundEngine.enabled, hapticEngine.enabled)
-                            }
+                            saveGame()
                             rebuildList()
                         }
                     }
@@ -259,6 +263,7 @@ class MainActivity : AppCompatActivity() {
         val btnFemale = view.findViewById<TextView>(R.id.btnSetFemale)
         val btnMale = view.findViewById<TextView>(R.id.btnSetMale)
         val switchSound = view.findViewById<SwitchCompat>(R.id.switchSound)
+        val switchMusic = view.findViewById<SwitchCompat>(R.id.switchMusic)
         val switchHaptics = view.findViewById<SwitchCompat>(R.id.switchHaptics)
         val btnReset = view.findViewById<TextView>(R.id.btnResetGame)
         val btnClose = view.findViewById<TextView>(R.id.btnCloseSettings)
@@ -287,6 +292,11 @@ class MainActivity : AppCompatActivity() {
             if (isChecked) soundEngine.playPickup()
         }
 
+        switchMusic.isChecked = soundEngine.musicEnabled
+        switchMusic.setOnCheckedChangeListener { _, isChecked ->
+            soundEngine.musicEnabled = isChecked
+        }
+
         switchHaptics.isChecked = hapticEngine.enabled
         switchHaptics.setOnCheckedChangeListener { _, isChecked ->
             hapticEngine.enabled = isChecked
@@ -301,8 +311,8 @@ class MainActivity : AppCompatActivity() {
                     synchronized(simulation) {
                         simulation.resetAll()
                         saveManager.clear()
-                        saveManager.save(simulation, soundEngine.enabled, hapticEngine.enabled)
                     }
+                    saveGame()
                     dialog.dismiss()
                 }
                 .setNegativeButton(R.string.btn_cancel, null)
@@ -310,9 +320,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnClose.setOnClickListener {
-            synchronized(simulation) {
-                saveManager.save(simulation, soundEngine.enabled, hapticEngine.enabled)
-            }
+            saveGame()
             dialog.dismiss()
         }
         dialog.show()
@@ -339,8 +347,8 @@ class MainActivity : AppCompatActivity() {
             synchronized(simulation) {
                 simulation.money += reward
                 simulation.particles.spawnConfetti(simulation.player.x, simulation.player.y, 24)
-                saveManager.save(simulation, soundEngine.enabled, hapticEngine.enabled)
             }
+            saveGame()
             soundEngine.playCash()
             hapticEngine.celebrationPulse()
             dialog.dismiss()
@@ -350,15 +358,17 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        synchronized(simulation) {
-            saveManager.save(simulation, soundEngine.enabled, hapticEngine.enabled)
-        }
+        saveGame()
+        soundEngine.stopMusic()
         binding.gameView.stopLoop()
     }
 
     override fun onResume() {
         super.onResume()
         enableImmersiveMode()
+        if (binding.welcomeOverlay.visibility != View.VISIBLE && soundEngine.musicEnabled) {
+            soundEngine.startMusic()
+        }
         binding.gameView.startLoop()
     }
 }

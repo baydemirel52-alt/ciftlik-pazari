@@ -43,6 +43,7 @@ class GameSimulation(
     val particles = ParticleSystem()
 
     val upgradeLevels: MutableMap<UpgradeType, Int> = UpgradeType.entries.associateWith { 0 }.toMutableMap()
+    val completedQuests: MutableSet<String> = mutableSetOf()
 
     // Combo / Bereket Modu
     var comboCount: Int = 0
@@ -76,8 +77,9 @@ class GameSimulation(
         totalSales = 0
         comboCount = 0
         comboTimer = 0f
+        completedQuests.clear()
         player.x = 11.4f
-        player.y = 11.4f
+        player.y = 12.2f
         player.carriedItems.clear()
         stations.clear()
         stations.addAll(FarmWorld.createInitialStations())
@@ -138,7 +140,28 @@ class GameSimulation(
         updateAnimals(dt)
         updateCashBundles(dt)
         updateCombo(dt)
+        checkMilestoneQuests()
         particles.update(dt)
+    }
+
+    private fun checkMilestoneQuests() {
+        fun reward(id: String, title: String, bonus: Long, cond: Boolean) {
+            if (!cond || id in completedQuests) return
+            completedQuests.add(id)
+            money += bonus
+            particles.spawnConfetti(player.x, player.y, 24)
+            particles.spawnFloatingText(player.x, player.y, "🏆 $title +$bonus₺!", 0xFFFFD54F.toInt(), 1.25f)
+            sound?.playVip()
+            haptics?.celebrationPulse()
+        }
+        reward("q_sales_5", "İlk 5 Satış", 40L, totalSales >= 5)
+        reward("q_sales_25", "Pazar Ustası", 120L, totalSales >= 25)
+        reward("q_sales_75", "Köy Zengini", 350L, totalSales >= 75)
+        reward("q_wheat", "Buğday Hasadı", 50L, isStationUnlocked("wheat_field"))
+        reward("q_cows", "Süt Çiftliği", 100L, isStationUnlocked("cow_pasture"))
+        reward("q_bakery", "Sıcak Ekmek", 200L, isStationUnlocked("bakery"))
+        reward("q_dairy", "Peynir Ustası", 350L, isStationUnlocked("dairy"))
+        reward("q_patisserie", "Pastane Şefi", 650L, isStationUnlocked("patisserie"))
     }
 
     private fun updatePlayerMovement(dt: Float) {
