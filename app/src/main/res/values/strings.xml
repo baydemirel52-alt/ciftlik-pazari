@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Çiftlik Pazarı</string>
+    <string name="btn_upgrades">Yükseltmeler</string>
+    <string name="btn_settings">Ayarlar</string>
+    <string name="btn_close">Kapat</string>
+    <string name="btn_collect">Topla!</string>
+    <string name="title_upgrades">Çiftlik Yükseltmeleri</string>
+    <string name="title_settings">Oyun Ayarları</string>
+    <string name="title_offline">Hoş Geldin Çiftçi!</string>
+    <string name="label_character">Çiftçi Karakteri</string>
+    <string name="char_female">Elif (Kızıl Saçlı)</string>
+    <string name="char_male">Kerem (Hasır Şapkalı)</string>
+    <string name="label_sound">Ses Efektleri</string>
+    <string name="label_haptics">Dokunsal Titreşim</string>
+    <string name="btn_reset_save">Oyunu Sıfırla</string>
+    <string name="confirm_reset_title">İlerleme Sıfırlansın mı?</string>
+    <string name="confirm_reset_msg">Tüm paran, binaların ve yükseltmelerin sıfırlanacak. Emin misin?</string>
+    <string name="btn_yes_reset">Evet, Sıfırla</string>
+    <string name="btn_cancel">Vazgeç</string>
+    <string name="welcome_subtitle">Sürükleyerek çiftliğini yönet, ürün topla ve sat!</string>
+    <string name="btn_play">OYNA</string>
+</resources>

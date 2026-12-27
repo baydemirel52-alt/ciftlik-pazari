@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="farm_green_dark">#2E7D32</color>
+    <color name="farm_green">#4CAF50</color>
+    <color name="farm_gold">#FFB300</color>
+    <color name="farm_gold_dark">#E65100</color>
+    <color name="farm_wood">#6D4C41</color>
+    <color name="farm_wood_dark">#4E342E</color>
+    <color name="farm_cream">#FFF8E7</color>
+    <color name="farm_sky">#29B6F6</color>
+    <color name="farm_red">#D32F2F</color>
+    <color name="cash_green">#2ECC71</color>
+    <color name="text_dark">#2B1E16</color>
+    <color name="text_muted">#6D584B</color>
+    <color name="white">#FFFFFF</color>
+</resources>
